@@ -1,0 +1,356 @@
+rules_version = '2';
+
+// Assumed Data Model (synced with firebase-blueprint.json):
+// - portfolio_profile/{profileId}: ownerId (string, immutable), isPublic (bool), fullName, roleTitle, tagline, bio, location, availability, yearsExperience (number), modelsDeployed (number), researchNotesCount (number), portraitUrl (https or /images/filename), githubUrl (https), linkedinUrl (https), updatedAt (ISO-8601 UTC string)
+//   (No personal email address is stored on the publicly readable portfolio_profile document to prevent PII scraping.)
+// - projects/{projectId}: ownerId (string, immutable), isPublic (bool), title, slug, category, year, summary, challenge (opt), solution (opt), impactMetric, secondaryMetric (opt), architecture (opt), imageUrl (opt https or /images/filename), techStack (list <= 20 strings), repoUrl (opt https), liveUrl (opt https), featured (bool), order (number), updatedAt (ISO-8601 UTC string)
+// - skills/{skillId}: ownerId (string, immutable), isPublic (bool), name, category, proficiency (number 0..100), years (number >= 0), highlight (opt), order (number), updatedAt (ISO-8601 UTC string)
+// - experience/{expId}: ownerId (string, immutable), isPublic (bool), role, organization, period, location (opt), summary, achievements (list <= 10 strings), order (number), updatedAt (ISO-8601 UTC string)
+// - research_notes/{noteId}: ownerId (string, immutable), isPublic (bool), title, topic, readTime, publishedDate, excerpt, content, updatedAt (ISO-8601 UTC string)
+// - inquiries/{inquiryId}: ownerId (string, immutable), authEmail (verified token email, immutable), senderName, senderEmail, company (opt), projectType, budgetRange (opt), message, status ('new'|'reviewed'|'replied'), createdAt (server timestamp == request.time on create, immutable)
+// - ai_analyses/{analysisId}: ownerId (string, immutable), kind ('jd_fit'|'scope_estimate', immutable), title, score (opt number 0..100), inputSummary, resultSummary, tagsText (opt bounded string <= 500), createdAt (server timestamp == request.time on create, immutable)
+//
+// Access Matrix:
+// - Public showcase (portfolio_profile, projects, skills, experience, research_notes):
+//     get: portfolio owner or resource.data.get('isPublic', false) == true
+//     list: portfolio owner or resource.data.isPublic == true
+//     create/update/delete: portfolio owner only (verified exact email nk802220patel@gmail.com)
+// - inquiries:
+//     get: portfolio owner or (authenticated && resource.data.get('ownerId', '') == request.auth.uid)
+//     list: portfolio owner or (authenticated && resource.data.ownerId == request.auth.uid)
+//     create: authenticated with email_verified == true, ownerId == request.auth.uid, authEmail == request.auth.token.email, status == 'new', createdAt == request.time
+//     update: portfolio owner only (status field only; all sender fields immutable)
+//     delete: portfolio owner or (authenticated && resource.data.get('ownerId', '') == request.auth.uid)
+// - ai_analyses:
+//     get/update/delete: authenticated && resource.data.get('ownerId', '') == request.auth.uid
+//     list: authenticated && resource.data.ownerId == request.auth.uid
+//     create: authenticated && request.resource.data.ownerId == request.auth.uid && createdAt == request.time
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isAuthenticated() && request.auth.token.email_verified == true;
+    }
+
+    function isPortfolioOwner() {
+      return isVerifiedUser()
+        && request.auth.token.email == 'nk802220patel@gmail.com';
+    }
+
+    function hasRequiredFields(data, fields) {
+      return data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(data, fields) {
+      return data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isOptString(data, field, maxLen) {
+      return !(field in data) || (data[field] is string && data[field].size() <= maxLen);
+    }
+
+    function isValidIsoUtc(ts) {
+      return ts is string
+        && ts.size() <= 40
+        && ts.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}([.]\\d{1,3})?Z$");
+    }
+
+    function isValidEmail(email) {
+      return email is string
+        && email.size() <= 160
+        && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+[.][a-zA-Z]{2,}$");
+    }
+
+    function isValidHttpsOrLocalImage(data, field, maxLen) {
+      return !(field in data)
+        || data[field] == ''
+        || (data[field] is string
+            && data[field].size() <= maxLen
+            && (data[field].matches("^https://.*")
+                || data[field].matches("^/images/[a-zA-Z0-9._-]+$")));
+    }
+
+    function isValidHttpsUrl(data, field, maxLen) {
+      return !(field in data)
+        || data[field] == ''
+        || (data[field] is string
+            && data[field].size() <= maxLen
+            && data[field].matches("^https://.*"));
+    }
+
+    function isValidStringListHead(items, maxItems, maxItemLen) {
+      return items is list
+        && items.size() <= maxItems
+        && (items.size() == 0 || (items[0] is string && items[0].size() <= maxItemLen));
+    }
+
+    function isValidProfile(data) {
+      return hasRequiredFields(data, [
+          'ownerId', 'isPublic', 'fullName', 'roleTitle', 'tagline',
+          'bio', 'location', 'availability', 'updatedAt'
+        ])
+        && hasOnlyAllowedFields(data, [
+          'ownerId', 'isPublic', 'fullName', 'roleTitle', 'tagline',
+          'bio', 'location', 'availability', 'yearsExperience',
+          'modelsDeployed', 'researchNotesCount', 'portraitUrl',
+          'githubUrl', 'linkedinUrl', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() <= 128
+        && data.isPublic is bool
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 100
+        && data.roleTitle is string && data.roleTitle.size() >= 1 && data.roleTitle.size() <= 140
+        && data.tagline is string && data.tagline.size() <= 320
+        && data.bio is string && data.bio.size() <= 2000
+        && data.location is string && data.location.size() <= 100
+        && data.availability is string && data.availability.size() <= 120
+        && (!('yearsExperience' in data) || (data.yearsExperience is number && data.yearsExperience >= 0 && data.yearsExperience <= 60))
+        && (!('modelsDeployed' in data) || (data.modelsDeployed is number && data.modelsDeployed >= 0 && data.modelsDeployed <= 10000))
+        && (!('researchNotesCount' in data) || (data.researchNotesCount is number && data.researchNotesCount >= 0 && data.researchNotesCount <= 10000))
+        && isValidHttpsOrLocalImage(data, 'portraitUrl', 500)
+        && isValidHttpsUrl(data, 'githubUrl', 300)
+        && isValidHttpsUrl(data, 'linkedinUrl', 300)
+        && isValidIsoUtc(data.updatedAt);
+    }
+
+    function isValidProject(data) {
+      return hasRequiredFields(data, [
+          'ownerId', 'isPublic', 'title', 'slug', 'category', 'year',
+          'summary', 'impactMetric', 'techStack', 'featured', 'order', 'updatedAt'
+        ])
+        && hasOnlyAllowedFields(data, [
+          'ownerId', 'isPublic', 'title', 'slug', 'category', 'year',
+          'summary', 'challenge', 'solution', 'impactMetric', 'secondaryMetric',
+          'architecture', 'imageUrl', 'techStack', 'repoUrl', 'liveUrl',
+          'featured', 'order', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() <= 128
+        && data.isPublic is bool
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && data.slug is string && data.slug.size() >= 1 && data.slug.size() <= 120
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 60
+        && data.year is string && data.year.size() <= 16
+        && data.summary is string && data.summary.size() <= 450
+        && isOptString(data, 'challenge', 1500)
+        && isOptString(data, 'solution', 1500)
+        && data.impactMetric is string && data.impactMetric.size() <= 120
+        && isOptString(data, 'secondaryMetric', 120)
+        && isOptString(data, 'architecture', 1200)
+        && isValidHttpsOrLocalImage(data, 'imageUrl', 500)
+        && isValidStringListHead(data.techStack, 20, 60)
+        && isValidHttpsUrl(data, 'repoUrl', 300)
+        && isValidHttpsUrl(data, 'liveUrl', 300)
+        && data.featured is bool
+        && data.order is number && data.order >= 0 && data.order <= 1000
+        && isValidIsoUtc(data.updatedAt);
+    }
+
+    function isValidSkill(data) {
+      return hasRequiredFields(data, [
+          'ownerId', 'isPublic', 'name', 'category',
+          'proficiency', 'years', 'order', 'updatedAt'
+        ])
+        && hasOnlyAllowedFields(data, [
+          'ownerId', 'isPublic', 'name', 'category',
+          'proficiency', 'years', 'highlight', 'order', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() <= 128
+        && data.isPublic is bool
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 100
+        && data.category is string && data.category.size() >= 1 && data.category.size() <= 60
+        && data.proficiency is number && data.proficiency >= 0 && data.proficiency <= 100
+        && data.years is number && data.years >= 0 && data.years <= 50
+        && isOptString(data, 'highlight', 240)
+        && data.order is number && data.order >= 0 && data.order <= 1000
+        && isValidIsoUtc(data.updatedAt);
+    }
+
+    function isValidExperience(data) {
+      return hasRequiredFields(data, [
+          'ownerId', 'isPublic', 'role', 'organization',
+          'period', 'summary', 'achievements', 'order', 'updatedAt'
+        ])
+        && hasOnlyAllowedFields(data, [
+          'ownerId', 'isPublic', 'role', 'organization',
+          'period', 'location', 'summary', 'achievements', 'order', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() <= 128
+        && data.isPublic is bool
+        && data.role is string && data.role.size() >= 1 && data.role.size() <= 120
+        && data.organization is string && data.organization.size() >= 1 && data.organization.size() <= 120
+        && data.period is string && data.period.size() <= 60
+        && isOptString(data, 'location', 100)
+        && data.summary is string && data.summary.size() <= 600
+        && isValidStringListHead(data.achievements, 10, 400)
+        && data.order is number && data.order >= 0 && data.order <= 1000
+        && isValidIsoUtc(data.updatedAt);
+    }
+
+    function isValidResearchNote(data) {
+      return hasRequiredFields(data, [
+          'ownerId', 'isPublic', 'title', 'topic',
+          'readTime', 'publishedDate', 'excerpt', 'content', 'updatedAt'
+        ])
+        && hasOnlyAllowedFields(data, [
+          'ownerId', 'isPublic', 'title', 'topic',
+          'readTime', 'publishedDate', 'excerpt', 'content', 'updatedAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() <= 128
+        && data.isPublic is bool
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.topic is string && data.topic.size() <= 60
+        && data.readTime is string && data.readTime.size() <= 32
+        && data.publishedDate is string && data.publishedDate.size() <= 32
+        && data.excerpt is string && data.excerpt.size() <= 450
+        && data.content is string && data.content.size() <= 6000
+        && isValidIsoUtc(data.updatedAt);
+    }
+
+    function isValidInquiry(data) {
+      return hasRequiredFields(data, [
+          'ownerId', 'authEmail', 'senderName', 'senderEmail',
+          'projectType', 'message', 'status', 'createdAt'
+        ])
+        && hasOnlyAllowedFields(data, [
+          'ownerId', 'authEmail', 'senderName', 'senderEmail', 'company',
+          'projectType', 'budgetRange', 'message', 'status', 'createdAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() <= 128
+        && isValidEmail(data.authEmail)
+        && data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 100
+        && isValidEmail(data.senderEmail)
+        && isOptString(data, 'company', 120)
+        && data.projectType is string && data.projectType.size() >= 1 && data.projectType.size() <= 80
+        && isOptString(data, 'budgetRange', 80)
+        && data.message is string && data.message.size() >= 1 && data.message.size() <= 2500
+        && (data.status == 'new' || data.status == 'reviewed' || data.status == 'replied')
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAiAnalysis(data) {
+      return hasRequiredFields(data, [
+          'ownerId', 'kind', 'title', 'inputSummary', 'resultSummary', 'createdAt'
+        ])
+        && hasOnlyAllowedFields(data, [
+          'ownerId', 'kind', 'title', 'score', 'inputSummary',
+          'resultSummary', 'tagsText', 'createdAt'
+        ])
+        && data.ownerId is string && data.ownerId.size() <= 128
+        && (data.kind == 'jd_fit' || data.kind == 'scope_estimate')
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && (!('score' in data) || (data.score is number && data.score >= 0 && data.score <= 100))
+        && data.inputSummary is string && data.inputSummary.size() <= 1500
+        && data.resultSummary is string && data.resultSummary.size() <= 3000
+        && isOptString(data, 'tagsText', 500)
+        && data.createdAt is timestamp;
+    }
+
+    match /portfolio_profile/{profileId} {
+      allow get: if isPortfolioOwner() || resource.data.get('isPublic', false) == true;
+      allow list: if isPortfolioOwner() || resource.data.isPublic == true;
+      allow create: if isPortfolioOwner()
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidProfile(request.resource.data);
+      allow update: if isPortfolioOwner()
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidProfile(request.resource.data);
+      allow delete: if isPortfolioOwner();
+    }
+
+    match /projects/{projectId} {
+      allow get: if isPortfolioOwner() || resource.data.get('isPublic', false) == true;
+      allow list: if isPortfolioOwner() || resource.data.isPublic == true;
+      allow create: if isPortfolioOwner()
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidProject(request.resource.data);
+      allow update: if isPortfolioOwner()
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidProject(request.resource.data);
+      allow delete: if isPortfolioOwner();
+    }
+
+    match /skills/{skillId} {
+      allow get: if isPortfolioOwner() || resource.data.get('isPublic', false) == true;
+      allow list: if isPortfolioOwner() || resource.data.isPublic == true;
+      allow create: if isPortfolioOwner()
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidSkill(request.resource.data);
+      allow update: if isPortfolioOwner()
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidSkill(request.resource.data);
+      allow delete: if isPortfolioOwner();
+    }
+
+    match /experience/{expId} {
+      allow get: if isPortfolioOwner() || resource.data.get('isPublic', false) == true;
+      allow list: if isPortfolioOwner() || resource.data.isPublic == true;
+      allow create: if isPortfolioOwner()
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidExperience(request.resource.data);
+      allow update: if isPortfolioOwner()
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidExperience(request.resource.data);
+      allow delete: if isPortfolioOwner();
+    }
+
+    match /research_notes/{noteId} {
+      allow get: if isPortfolioOwner() || resource.data.get('isPublic', false) == true;
+      allow list: if isPortfolioOwner() || resource.data.isPublic == true;
+      allow create: if isPortfolioOwner()
+        && request.resource.data.ownerId == request.auth.uid
+        && isValidResearchNote(request.resource.data);
+      allow update: if isPortfolioOwner()
+        && areImmutableFieldsUnchanged(['ownerId'])
+        && isValidResearchNote(request.resource.data);
+      allow delete: if isPortfolioOwner();
+    }
+
+    match /inquiries/{inquiryId} {
+      allow get: if isPortfolioOwner()
+        || (isAuthenticated() && resource.data.get('ownerId', '') == request.auth.uid);
+      allow list: if isPortfolioOwner()
+        || (isAuthenticated() && resource.data.ownerId == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.authEmail == request.auth.token.email
+        && request.resource.data.status == 'new'
+        && request.resource.data.createdAt == request.time
+        && isValidInquiry(request.resource.data);
+      allow update: if isPortfolioOwner()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status'])
+        && areImmutableFieldsUnchanged([
+          'ownerId', 'authEmail', 'senderName', 'senderEmail', 'company',
+          'projectType', 'budgetRange', 'message', 'createdAt'
+        ])
+        && isValidInquiry(request.resource.data);
+      allow delete: if isPortfolioOwner()
+        || (isAuthenticated() && resource.data.get('ownerId', '') == request.auth.uid);
+    }
+
+    match /ai_analyses/{analysisId} {
+      allow get, delete: if isAuthenticated()
+        && resource.data.get('ownerId', '') == request.auth.uid;
+      allow list: if isAuthenticated()
+        && resource.data.ownerId == request.auth.uid;
+      allow create: if isAuthenticated()
+        && request.resource.data.ownerId == request.auth.uid
+        && request.resource.data.createdAt == request.time
+        && isValidAiAnalysis(request.resource.data);
+      allow update: if isAuthenticated()
+        && resource.data.get('ownerId', '') == request.auth.uid
+        && areImmutableFieldsUnchanged(['ownerId', 'kind', 'createdAt'])
+        && isValidAiAnalysis(request.resource.data);
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

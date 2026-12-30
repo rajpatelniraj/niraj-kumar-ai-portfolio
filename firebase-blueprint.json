@@ -1,0 +1,170 @@
+{
+  "entities": {
+    "PortfolioProfile": {
+      "title": "Portfolio Profile",
+      "description": "Primary public identity, bio, availability, and headline metrics for the Data Scientist & AI Engineer portfolio (no personal email stored publicly).",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "isPublic": { "type": "boolean" },
+        "fullName": { "type": "string", "maxLength": 100 },
+        "roleTitle": { "type": "string", "maxLength": 140 },
+        "tagline": { "type": "string", "maxLength": 320 },
+        "bio": { "type": "string", "maxLength": 2000 },
+        "location": { "type": "string", "maxLength": 100 },
+        "availability": { "type": "string", "maxLength": 120 },
+        "yearsExperience": { "type": "number" },
+        "modelsDeployed": { "type": "number" },
+        "researchNotesCount": { "type": "number" },
+        "portraitUrl": { "type": "string", "maxLength": 500 },
+        "githubUrl": { "type": "string", "maxLength": 300 },
+        "linkedinUrl": { "type": "string", "maxLength": 300 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["ownerId", "isPublic", "fullName", "roleTitle", "tagline", "bio", "location", "availability", "updatedAt"]
+    },
+    "Project": {
+      "title": "Project Case Study",
+      "description": "Dynamic ML, Generative AI, or Data Science case study displayed in the portfolio gallery and searchable by AI tools.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "isPublic": { "type": "boolean" },
+        "title": { "type": "string", "maxLength": 140 },
+        "slug": { "type": "string", "maxLength": 120 },
+        "category": { "type": "string", "maxLength": 60 },
+        "year": { "type": "string", "maxLength": 16 },
+        "summary": { "type": "string", "maxLength": 450 },
+        "challenge": { "type": "string", "maxLength": 1500 },
+        "solution": { "type": "string", "maxLength": 1500 },
+        "impactMetric": { "type": "string", "maxLength": 120 },
+        "secondaryMetric": { "type": "string", "maxLength": 120 },
+        "architecture": { "type": "string", "maxLength": 1200 },
+        "imageUrl": { "type": "string", "maxLength": 500 },
+        "techStack": { "type": "array", "maxItems": 20 },
+        "repoUrl": { "type": "string", "maxLength": 300 },
+        "liveUrl": { "type": "string", "maxLength": 300 },
+        "featured": { "type": "boolean" },
+        "order": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["ownerId", "isPublic", "title", "slug", "category", "year", "summary", "impactMetric", "techStack", "featured", "order", "updatedAt"]
+    },
+    "Skill": {
+      "title": "Skill Competency",
+      "description": "Structured technical skill across ML, Generative AI, Data Engineering, and Full-Stack deployment.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "isPublic": { "type": "boolean" },
+        "name": { "type": "string", "maxLength": 100 },
+        "category": { "type": "string", "maxLength": 60 },
+        "proficiency": { "type": "number" },
+        "years": { "type": "number" },
+        "highlight": { "type": "string", "maxLength": 240 },
+        "order": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["ownerId", "isPublic", "name", "category", "proficiency", "years", "order", "updatedAt"]
+    },
+    "Experience": {
+      "title": "Experience Entry",
+      "description": "Career history role with measurable ML and AI engineering outcomes.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "isPublic": { "type": "boolean" },
+        "role": { "type": "string", "maxLength": 120 },
+        "organization": { "type": "string", "maxLength": 120 },
+        "period": { "type": "string", "maxLength": 60 },
+        "location": { "type": "string", "maxLength": 100 },
+        "summary": { "type": "string", "maxLength": 600 },
+        "achievements": { "type": "array", "maxItems": 10 },
+        "order": { "type": "number" },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["ownerId", "isPublic", "role", "organization", "period", "summary", "achievements", "order", "updatedAt"]
+    },
+    "ResearchNote": {
+      "title": "Research Note",
+      "description": "Editorial technical essays, benchmarks, and notes on applied AI and statistical modeling.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "isPublic": { "type": "boolean" },
+        "title": { "type": "string", "maxLength": 160 },
+        "topic": { "type": "string", "maxLength": 60 },
+        "readTime": { "type": "string", "maxLength": 32 },
+        "publishedDate": { "type": "string", "maxLength": 32 },
+        "excerpt": { "type": "string", "maxLength": 450 },
+        "content": { "type": "string", "maxLength": 6000 },
+        "updatedAt": { "type": "string", "maxLength": 64 }
+      },
+      "required": ["ownerId", "isPublic", "title", "topic", "readTime", "publishedDate", "excerpt", "content", "updatedAt"]
+    },
+    "Inquiry": {
+      "title": "Contact Inquiry",
+      "description": "Authenticated verified-email visitor inquiry or AI scope estimator project request.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "authEmail": { "type": "string", "maxLength": 160 },
+        "senderName": { "type": "string", "maxLength": 100 },
+        "senderEmail": { "type": "string", "maxLength": 160 },
+        "company": { "type": "string", "maxLength": 120 },
+        "projectType": { "type": "string", "maxLength": 80 },
+        "budgetRange": { "type": "string", "maxLength": 80 },
+        "message": { "type": "string", "maxLength": 2500 },
+        "status": { "type": "string", "maxLength": 32 },
+        "createdAt": { "type": "string", "description": "Firestore serverTimestamp()" }
+      },
+      "required": ["ownerId", "authEmail", "senderName", "senderEmail", "projectType", "message", "status", "createdAt"]
+    },
+    "AiAnalysis": {
+      "title": "Saved AI Analysis",
+      "description": "Saved Job Description Fit Analyzer or Project Scope Estimator output owned by the signed-in visitor.",
+      "type": "object",
+      "properties": {
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "kind": { "type": "string", "maxLength": 40 },
+        "title": { "type": "string", "maxLength": 160 },
+        "score": { "type": "number" },
+        "inputSummary": { "type": "string", "maxLength": 1500 },
+        "resultSummary": { "type": "string", "maxLength": 3000 },
+        "tagsText": { "type": "string", "maxLength": 500 },
+        "createdAt": { "type": "string", "description": "Firestore serverTimestamp()" }
+      },
+      "required": ["ownerId", "kind", "title", "inputSummary", "resultSummary", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/portfolio_profile/{profileId}": {
+      "schema": "PortfolioProfile",
+      "description": "Single primary public portfolio profile document (profileId: 'main')."
+    },
+    "/projects/{projectId}": {
+      "schema": "Project",
+      "description": "Published AI/ML portfolio case studies and drafts."
+    },
+    "/skills/{skillId}": {
+      "schema": "Skill",
+      "description": "Structured technical skills across ML, GenAI, Data, and Full-Stack."
+    },
+    "/experience/{expId}": {
+      "schema": "Experience",
+      "description": "Career timeline entries."
+    },
+    "/research_notes/{noteId}": {
+      "schema": "ResearchNote",
+      "description": "Published research essays and engineering notes."
+    },
+    "/inquiries/{inquiryId}": {
+      "schema": "Inquiry",
+      "description": "Private contact and project scoping inquiries submitted by signed-in visitors with verified email."
+    },
+    "/ai_analyses/{analysisId}": {
+      "schema": "AiAnalysis",
+      "description": "Private saved outputs from the AI JD Fit Analyzer and Project Scope Estimator."
+    }
+  }
+}
